@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Crucible · Plan map</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10151d;color:#e4eaf3;font:14px/1.55 system-ui}header,nav{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid #2b3544;flex-wrap:wrap}strong{letter-spacing:2px;color:#75e1c2;font-size:12px}h1{margin:0;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}a{color:#80e0ce;text-decoration:none}button,input{background:#1a2430;border:1px solid #344155;padding:8px 12px;border-radius:7px;color:inherit;font:inherit}button{cursor:pointer}button:hover,button:focus-visible{border-color:#79d8c8}button.on{background:#78e0c5;color:#0e2521}main{display:grid;grid-template-columns:minmax(0,1fr) 335px;height:calc(100dvh - 128px)}#view{overflow:auto;background:radial-gradient(#253140 1px, transparent 1px) 0 0/20px 20px;position:relative}#map{transform-origin:0 0;position:absolute;left:0;top:0}svg{position:absolute;inset:0;pointer-events:none}path{fill:none;stroke:#56768c;stroke-width:1.7}.card{position:absolute;width:236px;min-height:98px;display:flex;align-items:center;background:#1b2634;border:1px solid #344457;border-left:4px solid var(--accent);border-radius:11px}.card.active{outline:2px solid #75e1c2;outline-offset:3px}.card button:first-child{border:none;background:transparent;flex:1;min-width:0;text-align:left;font-weight:600;overflow-wrap:anywhere;padding:14px}.card small{display:block;color:var(--accent);font-weight:500;margin-bottom:6px}.fold{margin-right:8px;padding:4px 7px}aside{background:#151d27;border-left:1px solid #2b3544;overflow:auto;padding:20px;overflow-wrap:anywhere}h2{font-size:19px;line-height:1.35}h3{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#94adc6;margin-top:24px}p{white-space:pre-wrap}article{padding:12px 0;border-bottom:1px solid #334050}small{color:#a4b6cc}#msg{padding:25px}#stats{margin-left:auto;color:#b7c6da}#scale{min-width:40px;text-align:center}@media(max-width:800px){main{display:block;height:auto}#view{height:55vh}aside{border-top:1px solid #384554}input{width:145px}}
+</style>
+<header><strong>CRUCIBLE</strong><h1 id="title">Plan map</h1><a href="tools#benchPanel">Comparisons</a><a href="./">Project</a><a id="download">Archify JSON ↓</a></header>
+<nav><input type="search" id="search" placeholder="Find a node or ID" aria-label="Search"><button id="go">Find</button><button id="issues">Needs attention</button><button id="expand">Expand all</button><button id="minus">−</button><span id="scale"></span><button id="plus">+</button><button id="fit">Fit</button><span id="stats"></span></nav>
+<main><div id="view"><div id="msg"></div><div id="box"><div id="map"></div></div></div><aside id="detail"></aside></main>
+<script>
+const $=id=>document.getElementById(id), make=(t,p,text)=>{let n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n};
+let data,by,root,focus,zoom=1,w,h,fold=new Set(),hits=0,only=false;
+const url='api/graph?run='+encodeURIComponent(new URLSearchParams(location.search).get('run')||'');
+$('download').href=url+'&format=tree';
+const issue=n=>['approval','blocked','review'].includes(n.status);
+function show(n){
+ let p=$('detail');p.replaceChildren();focus=n;
+ for(let x of by.values())x.el?.classList.toggle('active',x===n);
+ if(n){
+ make('strong',p,n.id+' / '+n.status);make('h2',p,n.title);
+ if(n.route)make('article',p,n.route.reason+' · '+n.route.members+' council members'+(n.route.challenge?' · adversarial pass first':''));
+ if(n.resources?.length)make('article',p,n.resources.join(' · '));
+ if(n.baseline)make('article',p,n.baseline);
+ if(n.description)make('p',p,n.description);
+ if(n.choice)make('article',p,'Chosen · '+n.choice);
+ if(n.status==='approval'){let a=make('a',p,'Open project for approval →');a.href='./'}
+ for(let [label,items] of [['Alternatives',n.alternatives],['Findings',n.findings],['Trace links',(data.trace.links||[]).filter(l=>l.node===n.id).map(l=>l.requirement+' · '+l.kind+' · '+l.quote)]]){
+ if(items?.length){make('h3',p,label);for(let s of items)make('article',p,s)}}
+ for(let e of data.trace.dependencies||[]){if(e.node!==n.id||!by.has(e.requires))continue;let a=make('button',p,'Requires '+e.requires);a.onclick=()=>reveal(by.get(e.requires))}
+ }
+ make('h3',p,'Failure memory & lessons');
+ if(!data.lessons?.length)make('small',p,'No saved lessons for this plan.');
+ for(let l of data.lessons||[]){let a=make('article',p);make('small',a,l.source+' · '+l.kind);make('div',a,l.detail)}
+ make('h3',p,'Research');
+ for(let r of data.research||[]){if(r.node&&n&&n!==root&&n.id!==r.node)continue;
+ let a=make('article',p);make('small',a,r.stage+' · '+r.status);make('p',a,r.query);
+ for(let s of r.sources||[]){if(!/^https?:\/\//i.test(s.url))continue;let l=make('a',a,s.title);l.href=s.url;l.target='_blank';l.rel='noreferrer';make('p',a,s.excerpt.slice(0,330))}}
+ p.scrollTop=0;
+}
+// Adapted from tt-a1i/archify render-tree.mjs, rightward layout.
+// Measure visible subtree spans before placing cards. Route elbows in column gutters.
+function draw(){
+ let m=$('map');m.replaceChildren();let paths='',visible=0;w=0;
+ function mark(n){let keep=issue(n);for(let x of n.kids)if(mark(x))keep=true;return n.keep=keep}
+ mark(root);
+ function measure(n){
+ visible++;n.vis=fold.has(n.id)?[]:n.kids.filter(x=>!only||x.keep);
+ let a=n.el=make('div',m);a.className='card'+(n===focus?' active':'');a.style.setProperty('--accent',issue(n)?'#ffbd77':n.status==='complete'?'#7be4bb':'#9ac0fa');
+ let b=make('button',a);make('small',b,n.id+' · '+n.status);make('span',b,n.title);b.onclick=()=>show(n);
+ if(n.kids.length){let t=make('button',a,fold.has(n.id)?'+'+n.kids.length:'−');t.className='fold';t.setAttribute('aria-label','Toggle '+n.id);t.onclick=()=>{if(fold.has(n.id))fold.delete(n.id);else fold.add(n.id);draw()}}
+ n.hh=a.offsetHeight;n.total=n.vis.reduce((s,x)=>s+measure(x)+22,-22);return n.span=Math.max(n.hh,n.total)
+ }
+ function place(n,x,y){
+ let at=y+(n.span-n.total)/2;
+ for(let c of n.vis){place(c,x+300,at);at+=c.span+22}
+ n.cy=n.vis.length?(n.vis[0].cy+n.vis.at(-1).cy)/2:y+n.span/2;
+ n.el.style.left=x+'px';n.el.style.top=(n.cy-n.hh/2)+'px';w=Math.max(w,x+270);
+ for(let c of n.vis)paths+='M'+(x+236)+' '+n.cy+'h32V'+c.cy+'H'+(x+300);
+ }
+ h=measure(root)+72;place(root,34,36);
+ let svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('width',w);svg.setAttribute('height',h);
+ let p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',paths);svg.append(p);m.prepend(svg);
+ $('stats').textContent=visible+' / '+by.size+' nodes';scale(zoom)
+}
+function scale(z){zoom=Math.min(2,Math.max(.12,z));$('scale').textContent=Math.round(zoom*100)+'%';$('box').style.cssText='width:'+w*zoom+'px;height:'+h*zoom+'px;overflow:hidden;position:relative';$('map').style.transform='scale('+zoom+')'}
+function reveal(n){only=false;$('issues').className='';for(let a=n.parent;a;a=by.get(a).parent)fold.delete(a);draw();scale(Math.max(.85,zoom));show(n);n.el.scrollIntoView({block:'center',inline:'center'})}
+function init(d){
+ data=d;$('title').textContent=d.title||'Plan map';by=new Map();
+ for(let n of d.nodes||[]){if(by.has(n.id))throw Error('Duplicate ID '+n.id);n.kids=[];by.set(n.id,n)}
+ if(!by.size){$('msg').textContent='No project nodes yet. Open a Full Crucible result from Comparisons.';show(null);return}
+ for(let n of by.values()){if(n.parent){if(!by.has(n.parent))throw Error('Missing parent '+n.parent);by.get(n.parent).kids.push(n)}else{if(root)throw Error('Multiple roots');root=n}}
+ let seen=new Set();function check(n,depth){if(!n||seen.has(n))throw Error('Invalid hierarchy');seen.add(n);if(depth>=2&&n.kids.length)fold.add(n.id);for(let c of n.kids)check(c,depth+1)}
+ check(root,0);if(seen.size!==by.size)throw Error('Disconnected cycle');
+ $('msg').hidden=true;draw();show(root);
+ $('fit').onclick=()=>scale(Math.min(1,$('view').clientWidth/w,$('view').clientHeight/h));
+ $('plus').onclick=()=>scale(zoom*1.2);$('minus').onclick=()=>scale(zoom/1.2);
+ $('issues').onclick=()=>{only=!only;$('issues').className=only?'on':'';fold.clear();draw();show(root)};
+ $('issues').textContent+=' · '+[...by.values()].filter(issue).length;
+ $('expand').onclick=()=>{fold.clear();only=false;$('issues').className='';draw()};
+ $('go').onclick=()=>{let q=$('search').value.toLowerCase(),a=[...by.values()].filter(n=>(n.title+' '+n.id).toLowerCase().includes(q));if(a.length)reveal(a[hits++%a.length]);else $('stats').textContent='No matches'};
+ $('search').onkeydown=e=>{if(e.key==='Enter')$('go').click()};$('search').oninput=()=>hits=0;
+}
+fetch(url).then(r=>r.json()).then(init).catch(e=>{$('msg').hidden=false;$('msg').textContent=e.message})
+</script></html>

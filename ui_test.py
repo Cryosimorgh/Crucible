@@ -1,0 +1,14 @@
+from pathlib import Path
+import json
+from playwright.sync_api import sync_playwright
+s=Path('main.go').read_text().split('const page = `',1)[1].rsplit('`',1)[0]
+nodes=[dict(id='N0001',title='Root',kind='branch',status='complete',depth=0)]+[dict(id=f'N{i:04}',parent='N0001',title=f'Node {i}',kind='branch',status='queued',depth=1) for i in range(2,623)]+[dict(id='N0623',parent='N0001',title='Ordinary decision',kind='decision',status='review',depth=1,alternatives=['A','B']),dict(id='N0624',parent='N0001',title='Critical decision',kind='decision',status='approval',severity=4,depth=1,alternatives=['A','B']),dict(id='N0625',parent='N0001',title='Second critical decision',kind='decision',status='approval',severity=4,depth=1,alternatives=['A','B'])]
+state=dict(name='Test',topic='Test',model='mock',provider='openai',endpoint='http://127.0.0.1:1',mode='autonomous',threshold=4,nodes=nodes,events=[],running=True)
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox','--disable-dev-shm-usage']);page=b.new_page(viewport={'width':1600,'height':900});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+ def route(r):
+  if r.request.url.endswith('/api/state'):r.fulfill(json=state)
+  elif r.request.url.endswith('/api/decision'):
+   x=r.request.post_data_json; n=next(n for n in nodes if n['id']==x['id']);n.update(status='complete',choice=x['choice']);r.fulfill(json={'ok':True})
+  else:r.fulfill(body=s,content_type='text/html')
+ mock="<script>let mockState="+json.dumps(state)+";window.fetch=async (url,opt)=>{if(url.endsWith('decision')){let x=JSON.parse(opt.body),n=mockState.nodes.find(n=>n.id===x.id);n.status='complete';n.choice=x.choice;return new Response(JSON.stringify({ok:true}));}return new Response(JSON.stringify(mockState));};</script>";page.set_content(s.replace('<script>',mock+'<script>',1));page.wait_for_function("document.getElementById('pending').textContent==='2'");page.locator('#approvalStat').click();assert page.locator('#tree [data-node]').count()==2;assert 'Critical decision' in page.locator('#inspector').inner_text();page.locator('#nextApproval').click();assert 'Second critical decision' in page.locator('#inspector').inner_text();page.locator('#inspector [data-choice]').first.click();page.wait_for_function("document.getElementById('pending').textContent==='1'");assert page.locator('#tree [data-node]').count()==1;assert 'N0624' in page.locator('#inspector').inner_text();page.locator('#filter').select_option('review');assert page.locator('#tree [data-node]').count()==1;page.locator('#filter').select_option('all');page.locator('#nodeSearch').fill('N0623');assert page.locator('#tree [data-node]').count()==1;assert not errors,errors;print('Browser test passed: 625 nodes, inbox, navigation, approval, filtering, search.');b.close()

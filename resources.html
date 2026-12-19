@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Crucible · Tools and memory</title>
+<style>
+*{box-sizing:border-box}body{background:#10151d;color:#e5edf8;font:15px/1.55 system-ui;margin:0}main{max-width:1020px;margin:auto;padding:28px 20px 90px}a{color:#8be4d1}header,footer,nav{display:flex;align-items:center;gap:18px;flex-wrap:wrap}strong{font-size:13px;letter-spacing:2px;color:#8be4d1}h1{font-size:28px;margin:22px 0 8px}h2{font-size:17px;margin:0 0 8px}p,small{color:#adbed3;margin:6px 0 13px}section{background:#192330;border:1px solid #324153;border-radius:12px;padding:20px;margin:14px 0}input,select,button,textarea{background:#101922;color:inherit;border:1px solid #415168;border-radius:7px;padding:9px;font:inherit}input[type=checkbox]{accent-color:#82e2cc}textarea{width:100%;resize:vertical}button{cursor:pointer}button:hover{border-color:#82e2cc}button.primary{background:#82e2cc;color:#13292b;font-weight:700;padding:10px 22px}footer{position:sticky;bottom:0;padding:14px;background:#10151df5;border-top:1px solid #354459}code,pre{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#bfe9de;background:#0e1620;padding:10px;border-radius:6px}label{display:block;margin:9px 0}#list label,#hooks label{border-top:1px solid #304052;padding:9px 0}#msg{overflow-wrap:anywhere;flex:1}li{margin:6px 0}
+</style>
+<main><header><strong>CRUCIBLE</strong><a href="./">Project</a><a href="tools#benchPanel">Compare</a><a href="graph">Plan map</a></header>
+<h1>Tools and memory</h1><p id="project"></p>
+<section><h2>Full D review</h2><nav>
+<label>Routing <select id="mode"><option value="auto">Adaptive</option><option value="full">Full council on every task</option></select></label>
+<label>Council limit <select id="seats"><option>1</option><option>2</option><option selected>3</option></select></label></nav>
+<p>Critical decisions get an adversarial pass before the council. Adaptive routing uses fewer reviewers for routine tasks. The adversarial pass is separate from the council limit. Open the plan map to see each decision.</p>
+<label><input type="checkbox" id="memory"> Use shared knowledge and learned checks in this project</label>
+</section>
+<section><h2>Permanent knowledge</h2><p>Saved across projects on this computer. Relevant inputs go to your selected model. Keep secrets out of these fields.</p><textarea id="knowledge" rows="5" maxlength="16000" placeholder="Engineering conventions, proven practices and constraints"></textarea>
+<h2>Learned checks</h2><ul id="lessons"></ul><label><input id="reset" type="checkbox"> Clear shared checks when saving</label><small>Project history and earlier attempts stay intact.</small></section>
+<section><h2>Skills</h2><p>Save reusable instructions here or put SKILL.md files inside individual folders under skills. Enable skills per project. Enabled skills are offered to the root planner. Matching tasks and /name requests can use them again.</p>
+<div id="list"></div><nav><input id="name" placeholder="Skill name" maxlength="70"><button id="add">Add or update skill</button></nav>
+<textarea id="instructions" rows="4" placeholder="Skill instructions"></textarea></section>
+<section><h2>External tools and trusted references</h2><p>Register trusted local programs in tools.json inside this folder. They run with your operating system permissions. Enabled tools receive the task as JSON on standard input. Output is reference material for the model.</p><code id="dir"></code><div id="hooks"></div><div id="pins"></div>
+<details><summary>Configuration example</summary><pre>{
+  "tools": [{
+    "name": "Local documentation",
+    "program": "C:\\Tools\\docs.exe",
+    "args": ["--json"],
+    "match": ["database", "storage"]
+  }],
+  "baselines": [{
+    "task": "Render table headings",
+    "url": "https://example.org/guide",
+    "hash": "paste the source content_hash here"
+  }]
+}</pre><p>Use an absolute executable path. An empty match list runs at the root. Trusted references require the exact task title, URL and retrieved excerpt hash. Reload after editing tools.json.</p></details></section>
+<footer><button class="primary" id="save" disabled>Save settings</button><span id="msg" role="status"></span></footer></main>
+<script>
+const $=id=>document.getElementById(id),make=(tag,p,t)=>{let x=document.createElement(tag);x.textContent=t;p.append(x);return x};
+let cfg,enabled,skills;
+function item(parent,key,title){let label=make('label',parent,'');let check=make('input',label,'');check.type='checkbox';check.checked=enabled.has(key);check.onchange=()=>check.checked?enabled.add(key):enabled.delete(key);label.append(' '+title);return label}
+function showSkills(){
+ $('list').replaceChildren();
+ for(let [name,body] of Object.entries({...cfg.catalog.skills,...skills})){
+ let label=item($('list'),'skill:'+name,name);
+ if(name.startsWith('file/'))continue;
+ let edit=make('button',$('list'),'Edit');edit.onclick=()=>{$('name').value=name;$('instructions').value=body};
+ let del=make('button',$('list'),'Remove');del.onclick=()=>{delete skills[name];delete cfg.catalog.skills[name];enabled.delete('skill:'+name);showSkills()}
+ }}
+function show(d){
+ cfg=d;skills=Object.assign(Object.create(null),d.data.skills||{});enabled=new Set(d.routing.enabled||[]);
+ $('mode').value=d.routing.full?'full':'auto';$('seats').value=d.routing.seats||3;$('memory').checked=!d.routing.disable_memory;$('knowledge').value=d.data.knowledge||'';
+ $('reset').checked=false;$('lessons').replaceChildren();for(let tip of d.data.lessons||[])make('li',$('lessons'),tip);
+ if(!d.data.lessons?.length)make('li',$('lessons'),'No shared checks recorded yet.');
+ $('dir').textContent=d.directory;showSkills();$('hooks').replaceChildren();
+ for(let tool of d.catalog.tools||[])item($('hooks'),'tool:'+tool.name,tool.name+' · '+tool.program);
+ $('pins').textContent=(d.catalog.baselines||[]).length+' pinned references';$('msg').textContent=d.catalog.warning||'';$('save').disabled=false
+}
+$('add').onclick=()=>{let n=$('name').value.trim(),body=$('instructions').value.trim();if(!n||!body||n.startsWith('file/'))return $('msg').textContent='Enter a name and instructions.';skills[n]=body;enabled.add('skill:'+n);$('name').value=$('instructions').value='';showSkills();$('msg').textContent='Skill staged. Save settings to apply.'};
+async function load(payload){
+ try{let r=await fetch('api/resources',payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{});if(!r.ok)throw Error(await r.text());show(await r.json());if(payload)$('msg').textContent='Settings saved.'}catch(e){$('msg').textContent=e.message}
+}
+$('save').onclick=()=>load({routing:{full:$('mode').value==='full',seats:+$('seats').value,disable_memory:!$('memory').checked,enabled:[...enabled]},knowledge:$('knowledge').value,skills,revision:cfg.revision,reset:$('reset').checked});
+load();fetch('api/state').then(r=>r.json()).then(d=>$('project').textContent=d.name||d.topic||'Current project')
+</script></html>

@@ -1,0 +1,27 @@
+[
+  {
+    "id": "N0003",
+    "title": "OpenAI-Compatible AI Client Subsystem",
+    "kind": "branch",
+    "status": "complete",
+    "reviewed": true,
+    "description": "Specify AI client behavior and tests without changing the project scope.",
+    "findings": [
+      "DEPENDENCY: Use the 'openai' Python package (pip install openai). Initialize with openai.OpenAI(base_url=config['base_url'], api_key=config.get('api_key', 'not-needed')). This avoids manual HTTP handling and gives automatic retry/timeout support.",
+      "ERROR HANDLING: Wrap the openai API call in try/except. Catch openai.APIConnectionError (server unreachable), openai.APIStatusError (HTTP errors), openai.APITimeoutError (timeout). On any exception: log the error, retry once, then fall back to random legal move. Set a default request timeout of 30 seconds."
+    ]
+  },
+  {
+    "id": "N0007",
+    "title": "Unit Test Scenario Matrix and Test File Structure",
+    "kind": "branch",
+    "status": "complete",
+    "reviewed": true,
+    "description": "Specify AI client behavior and tests without changing the project scope.",
+    "findings": [
+      "TEST 10 (timeout triggers fallback): Mock server configured to sleep 10s (longer than client timeout of 5s). Assert get_move() returns within ~6s, returns legal move. Mock must have a 'delay' mode.",
+      "TEST 16 (prompt content - full board): Board is full except one cell. Assert legal moves list contains only that one index.",
+      "Acceptance: All 16 tests pass with `pytest tests/test_ai_client.py -v`. Total test execution time < 10 seconds (except timeout test which takes ~6s; use marker to allow skipping). No test depends on a real AI server. Coverage of ai_client.py >= 90%."
+    ]
+  }
+]
